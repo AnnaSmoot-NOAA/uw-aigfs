@@ -1,4 +1,5 @@
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import Mock, patch
 
 from pytest import mark, raises
@@ -210,6 +211,42 @@ def test_setup_set_up_rundir__ecflow(test_config, logcap):
         YAMLConfig(test_config), c.app.rundir, scripts_path=c.app.rundir / "ecf"
     )
     assert f"AIGFS will be set up here: {c.app.rundir}" in logcap.text
+
+
+def test_setup_set_up_rundir__ecflow_repeat(tmp_path):
+    # Renders the real retro suite. A 24-hour step exercises the timedelta conversion.
+    user_config = tmp_path / "user.yaml"
+    user_config.write_text(
+        dedent(
+            f"""
+            app:
+              cycle_freq: !timedelta 24
+              first_cycle: !datetime 2026-09-13T00:00:00
+              last_cycle: !datetime 2026-09-15T00:00:00
+              modeldir: {tmp_path}
+              platform:
+                scheduler:
+                  account: a
+              rundir: {tmp_path}/run
+            forecast:
+              aigfs_inference:
+                execution:
+                  executable: x
+            post:
+              aigfs_post:
+                execution:
+                  executable: x
+            prep:
+              aigfs_ics:
+                execution:
+                  executable: x
+            """
+        )
+    )
+    config = setup.validate(setup.compose_configs(STR.ecflow, "ursa", [user_config]), Config)
+    setup.set_up_rundir(config, STR.ecflow)
+    suite_def = (tmp_path / "run" / "suite.def").read_text()
+    assert "repeat datetime CYCLE 20260913T000000 20260915T000000 24:00:00" in suite_def
 
 
 def test_setup_set_up_rundir__invalid_xml(test_config, logcap):
