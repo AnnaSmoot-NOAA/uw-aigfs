@@ -6,7 +6,8 @@ the current time rather than specified explicitly via first_cycle/last_cycle. Ea
 
   1. Ensures the ecFlow server is running on the ecFlow node via the ensure-server script, run over
      ssh;
-  2. Deduces the active window of cycles and gates out cycles whose GFS data is not yet expected;
+  2. Deduces the active window of cycles and gates out cycles whose GFS data is not yet expected or
+     not yet available;
   3. Renders the suite definition for the gated window;
   4. Incrementally syncs the server (adds families for new cycles, deletes families for cycles that
      have aged out of the window, forces a checkpoint);
@@ -31,6 +32,7 @@ from uwtools.api.config import YAMLConfig
 from uwtools.api.logging import use_uwtools_logger
 
 from aigfs import setup
+from aigfs.drivers import ics
 from aigfs.strings import STR
 from aigfs.validation import Config
 
@@ -83,6 +85,29 @@ def gated_cycles(
     withheld.
     """
     return [c for c in cycles if now >= _utc(c) + offset]
+
+
+def ready_cycles(cycles: list[datetime], config: dict, rundir: Path) -> list[datetime]:
+    """
+    Return the subset of `cycles` that have started or whose prep inputs all exist.
+
+    A cycle's run directory is created when its prep task runs, so keeping such cycles retains them
+    in the suite after their inputs age off the GFS data source.
+    """
+    schema = Path(ics.__file__).with_name("%s.jsonschema" % ics.AIGFSICs.driver_name())
+    sections = (STR.files_to_copy, STR.files_to_hardlink, STR.files_to_link)
+
+    def ready(cycle: datetime) -> bool:
+        if (rundir / _utc(cycle).strftime("%Y%m%d%H")).is_dir():
+            return True
+        prep = ics.AIGFSICs(config=config, cycle=cycle, key_path=[STR.prep], schema_file=schema)
+        srcs = [src for section in sections for src in prep.config.get(section, {}).values()]
+        if all(Path(src).is_file() for src in srcs):
+            return True
+        logging.info("Waiting for prep inputs for cycle %s", family_name(cycle))
+        return False
+
+    return [c for c in cycles if ready(c)]
 
 
 def family_name(cycle: datetime) -> str:
@@ -272,8 +297,9 @@ def drive(args: argparse.Namespace) -> None:
 
     now = datetime.now(UTC)
     cycles = gated_cycles(deduce_cycles(now, cycle_freq, active), now)
+    cycles = ready_cycles(cycles, config.model_dump(), rundir)
     if not cycles:
-        logging.info("No cycles past the data-availability cutoff yet; nothing to do.")
+        logging.info("No cycles with available data yet; nothing to do.")
         return
 
     render_suite(user_config, args.platform, rundir, cycles)

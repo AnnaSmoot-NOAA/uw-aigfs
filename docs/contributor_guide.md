@@ -250,7 +250,7 @@ The ecFlow stream runs the `rtaigfs` suite from `etc/workflow/ecflow-realtime.ya
 Each time it runs, the driver:
 
 1. Starts the ecFlow server on `uecflow01` if it is not already running.
-1. Adds the latest `active_cycles` cycles to the suite, once enough time has passed for each cycle's GFS inputs to be available (the same wait the Rocoto stream uses).
+1. Adds the latest `active_cycles` cycles to the suite. Each cycle is added at least 4 hours after its cycle time, and only once all of its prep input files exist.
 1. Removes cycles that have left that window from the suite, and keeps run directories for only the latest `window_cycles` cycles.
 
 Only one copy of the driver runs at a time, so it is safe to run it by hand while it is also scheduled.
