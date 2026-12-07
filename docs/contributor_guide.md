@@ -229,9 +229,7 @@ Both streams share configuration, library code, and the report, so a change to o
 The `crontab` is installed only for `role.rtaigfs`, so a developer can deploy under their own account and run each stream by hand:
 
 1. Deploy both streams: `make deploy playbook=rtaigfs-ursa-all`.
-1. Check each stream's configuration and edit as needed:
-   - `app-ecflow/rtaigfs.yaml`, especially `app.platform.scheduler.account`.
-   - `app-rocoto/rtaigfs.yaml`, especially `app.platform.scheduler.account`.
+1. Make any necessary changes to the deployed `app-ecflow/rtaigfs.yaml`, `app-rocoto/aigfs.yaml`, and `app-rocoto/rocoto.xml` files. In particular, you may need to update ``account:`` or `<account>` values. **NB** Ansible will overwrite manual changes when it runs, so be prepared to repeat manual edits you `make deploy` again.
 1. Run each stream's main automation script repeatedly to execute its workflow:
    - ecFlow: `app-ecflow/bin/run`
    - Rocoto: `app-rocoto/bin/run`
@@ -368,21 +366,21 @@ app:
 To set up the `aigfs.yaml` configuration and run the `prep` step on a Linux system with `podman`:
 
 ``` bash
-run="podman run --rm -v .:/run/aigfs ghcr.io/maddenp-cu/aigfs:latest run cmd"
+run="podman run --rm -v .:/run/aigfs ghcr.io/maddenp-cu/aigfs:latest run in_env aigfs"
 $run setup --platform oci /run/aigfs/user.yaml
 $run uw execute --module aigfs.drivers.ics --classname AIGFSICs --task run --config /run/aigfs/aigfs.yaml --cycle 2026-09-16T06 --key-path prep
 ```
 
 - `-v .:/run/aigfs` instructs `podman` to *bind mount* the current directory to the path `/run/aigfs` inside the container. This is the same path that will appear as `app.rundir` in the generated `aigfs.yaml`.
 - `ghcr.io/maddenp-cu/aigfs:latest` identifies the container image to use. Since `make container` tagged the container image created above with this tag, the image should be found locally. (Otherwise, it would be downloaded from the remote container registry it is published to.)
-- `run cmd` executes the `bin/run` script copied from the repo into the container with the `cmd` argument, which calls a function called `cmd()` that runs the remaining arguments with the AIGFS conda environment activated. (The container image is built such that the `run` script will be on `PATH` inside the container.)
+- `run in_env aigfs` executes the `bin/run` script copied from the repo into the container with the `in_env` argument, which calls a function called `in_env()` that runs the remaining arguments with the AIGFS conda environment activated. (The container image is built such that the `run` script will be on `PATH` inside the container.)
 - Note that, from the perspective of the commands run in the container, `/run/aigfs` refers to the current directory on the host system.
 
 To run the same plus the `forecast` step on Ursa with `apptainer`:
 
 ``` bash
 apptainer pull aigfs.sif docker://ghcr.io/maddenp-cu/aigfs:latest
-run="apptainer exec -B .:/run/aigfs aigfs.sif run cmd"
+run="apptainer exec -B .:/run/aigfs aigfs.sif run in_env aigfs"
 $run setup --platform oci /run/aigfs/user.yaml
 $run uw execute --module aigfs.drivers.ics --classname AIGFSICs --task run --config /run/aigfs/aigfs.yaml --cycle 2026-09-16T06 --key-path prep
 srun --exclusive --nodes 1 --time 00:20:00 $run uw execute --module aigfs.drivers.inference --classname AIGFSInference --task run --config /run/aigfs/aigfs.yaml --cycle 2026-09-16T06 --key-path forecast

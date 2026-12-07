@@ -187,7 +187,11 @@ def test_setup_set_up_rundir(test_config, logcap):
         rocoto.realize.return_value = True
         setup.set_up_rundir(c, STR.rocoto)
     assert c.app.rundir.is_dir()
-    expected = {**test_config, "app": {**test_config["app"]}}
+    expected = {k: v for k, v in test_config.items() if v is not None}
+    expected["app"] = {**test_config["app"]}
+    expected["app"]["platform"] = {
+        k: v for k, v in test_config["app"]["platform"].items() if v is not None
+    }
     for key in ["home", "modeldir", "rundir"]:
         expected["app"][key] = str(test_config["app"][key])
     YAMLConfig.assert_called_once_with(expected)

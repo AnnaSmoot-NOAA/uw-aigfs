@@ -90,7 +90,7 @@ class AIGFSICs(DriverCycleBased, FileStager):
         netCDF files comprising extracted GRIB variables at various levels.
         """
         yield "netCDF files from GRIB inputs"
-        if (paths_cmds := self._ncfiles_to_cmds) is None:
+        if not (paths_cmds := self._ncfiles_to_cmds):
             yield self._no_ncfiles()
         else:
             yield [self._ncfile(path, cmd) for path, cmd in paths_cmds.items()]
