@@ -1,26 +1,91 @@
-forecast:
-  aigfs_inference:
-    post_write_hook: 'ecflow_client --alter change event release_f$(printf "%03d" $LEADTIME) set $ECF_NAME'
+# Real-time ecFlow suite, layered over etc/workflow/ecflow.yaml by the real-time deploy:
+#
+#   setup --workflow ecflow etc/workflow/ecflow-realtime.yaml <stream config>
+#
+# The stream config must define user.time.latest_cycle (the newest cycle when rendered) and
+# user.time.window_days. The suite has one repeating "slot" family per cycle in the window (12 for
+# 3 days of 6-hourly cycles). Each slot starts at a different cycle and steps by window_days, so
+# cycles run in parallel and a stuck cycle only blocks its own slot. Slots are written out rather
+# than expanded because uwtools validates repeat_datetime before expanding placeholders
+# (ufs-community/uwtools#1023). The repeat end must precede 2038-01-19 (32-bit ecFlow time).
 ecflow:
-  server:
-    ECF_HOME: '{{ app.rundir }}/ecf'
   suitedef:
-    scheduler: '{{ app.platform.scheduler.type }}'
+    suite_retro: !remove
     suite_rtaigfs:
-      # One family per cycle in RTCYCLES, a comma-separated list of YYYYmmddTHHMMSS cycles set by
-      # the real-time driver (lib/aigfs/ecflow_rt.py).
-      families_cycle_{{ ec.cycle }}:
-        expand:
-          cycle: !list '[{{ "RTCYCLES" | env }}]'
-        vars:
-          CYCLE: '{{ ec.cycle }}'
-        task_prep:
-          script: &script
-            includes:
+      clock: real
+      vars:
+        APPDIR: '{{ app.home }}'
+        CONFIG: '{{ app.rundir }}/aigfs.yaml'
+        ECF_INCLUDE: '{{ app.home }}/include'
+        ECF_TRIES: 3
+        PLATFORM: '{{ app.platform.name }}'
+        RUNDIR: '{{ app.rundir }}/run'
+        WINDOW_HOURS: '{{ user.time.window_days * 24 }}'
+      family_admin:
+        task_housekeeping:
+          cron: ["00:00 23:00 01:00"]
+          script:
+            includes: &includes
               entry:
                 - <head.h>
               exit:
                 - <tail.h>
+            manual: Abandons cycles older than the window and prunes their directories.
+            body: |
+              cutoff=$(date -u -d "-%WINDOW_HOURS% hours" +%%Y%%m%%d%%H)
+              for slot in $(ecflow_client --get=/%SUITE% | awk '/^ *family slot_/ {print $2}'); do
+                while true; do
+                  cycle=$(ecflow_client --query repeat /%SUITE%/$slot)
+                  state=$(ecflow_client --query state /%SUITE%/$slot)
+                  [[ ${cycle:0:8}${cycle:9:2} < $cutoff && $state =~ ^(queued|aborted)$ ]] || break
+                  echo "Abandoning $slot cycle $cycle"
+                  ecflow_client --force=complete recursive /%SUITE%/$slot
+                done
+              done
+              for dir in %RUNDIR%/[0-9]*; do
+                if [[ -d $dir && ${dir##*/} < $cutoff ]]; then
+                  echo "Removing $dir"
+                  rm -rf $dir
+                fi
+              done
+          vars: &local
+            ECF_JOB_CMD: '%ECF_JOB% 1> %ECF_JOBOUT% 2>&1 &'
+            ECF_KILL_CMD: 'kill -15 %ECF_RID%'
+            ECF_STATUS_CMD: 'ps --pid %ECF_RID% -f'
+            RID_VAR: BASHPID
+      family_slot_00: &slot
+        repeat_datetime: &repeat
+          variable: CYCLE
+          start: '{{ user.time.latest_cycle }}'
+          end: 2038-01-18T00:00:00
+          step: !timedelta '{{ user.time.window_days * 24 }}'
+        family_acquire:
+          # Polls for the cycle's GFS inputs (ecFlow's acquisition task pattern); prep completing
+          # stops the polling. Must not depend on wait's own event, which each cron requeue clears.
+          complete: prep == complete
+          task_wait:
+            cron: ["00:00 23:55 00:05"]
+            events: [data]
+            script:
+              includes: *includes
+              manual: Waits for, and stages, the cycle's GFS inputs.
+              body: |
+                source %APPDIR%/bin/activate-%PLATFORM%
+                if uw execute \
+                  --module aigfs.drivers.ics \
+                  --classname AIGFSICs \
+                  --task files_staged \
+                  --config %CONFIG% \
+                  --cycle $ISOCYCLE \
+                  --key-path prep; then
+                  ecflow_client --event=data
+                  sleep 60 # Let the server start prep before this task requeues and clears the event.
+                fi
+            vars: *local
+        task_prep:
+          trigger: acquire/wait:data
+          script: &script
+            includes: *includes
             manual: Prepares AIGFS ICs from GFS.
             batchargs: !dict '{{ dict(prep.aigfs_ics.execution.batchargs, stdout="%ECF_JOBOUT%") }}'
             body: |
@@ -52,7 +117,8 @@ ecflow:
           tasks_post_{{ ec.fhr }}:
             expand:
               fhr: !list '[{% for h in range(0, forecast.aigfs_inference.forecast_length + 1, forecast.aigfs_inference.forecast_freq) %}{{ "f%03d" % h }},{% endfor %} ]'
-            trigger: '../forecast:release_{{ ec.fhr }}'
+            # A rerun skips existing forecast outputs without resending release events.
+            trigger: '../forecast:release_{{ ec.fhr }} or ../forecast == complete'
             script:
               <<: *script
               manual: Runs AIGFS post for {{ ec.fhr }}.
@@ -70,8 +136,58 @@ ecflow:
                   --leadtime %FHR%
             vars:
               FHR: '{{ ec.fhr | replace("f", "") | int }}'
-      vars:
-        APPDIR: '{{ app.home }}'
-        CONFIG: '{{ app.rundir}}/aigfs.yaml'
-        ECF_INCLUDE: '{{ app.home }}/include'
-        PLATFORM: '{{ app.platform.name }}'
+      family_slot_01:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 1 * app.cycle_freq }}'
+      family_slot_02:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 2 * app.cycle_freq }}'
+      family_slot_03:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 3 * app.cycle_freq }}'
+      family_slot_04:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 4 * app.cycle_freq }}'
+      family_slot_05:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 5 * app.cycle_freq }}'
+      family_slot_06:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 6 * app.cycle_freq }}'
+      family_slot_07:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 7 * app.cycle_freq }}'
+      family_slot_08:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 8 * app.cycle_freq }}'
+      family_slot_09:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 9 * app.cycle_freq }}'
+      family_slot_10:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 10 * app.cycle_freq }}'
+      family_slot_11:
+        <<: *slot
+        repeat_datetime:
+          <<: *repeat
+          start: '{{ user.time.latest_cycle - 11 * app.cycle_freq }}'

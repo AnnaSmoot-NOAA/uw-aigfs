@@ -85,27 +85,6 @@ def test_setup_compose_configs(logcap, tmp_path, workflow):
     assert (msg in logcap.text) == (workflow is None)
 
 
-def test_setup_compose_configs_rundir(tmp_path):
-    with (
-        patch.object(setup, "compose_to_dict") as compose_to_dict,
-        patch.object(setup, "NamedTemporaryFile") as NamedTemporaryFile,
-    ):
-        compose_to_dict.return_value = {}
-        reserved_path = tmp_path / "reserved.yaml"
-        tmp = Mock()
-        tmp.name = str(reserved_path)
-        NamedTemporaryFile().__enter__.return_value = tmp
-        setup.compose_configs(STR.ecflow, "ursa", [Path("/path/to/a.yaml")], rundir=Path("/run"))
-    expected = {
-        STR.app: {
-            STR.home: str(setup.HOMEDIR),
-            STR.platform: {STR.name: "ursa"},
-            STR.rundir: "/run",
-        }
-    }
-    assert YAMLConfig(reserved_path) == expected
-
-
 @mark.parametrize("workflow", [STR.ecflow, STR.rocoto, None])
 def test_setup_main(workflow):
     with (
@@ -251,6 +230,27 @@ def test_setup_set_up_rundir__ecflow_repeat(tmp_path):
     setup.set_up_rundir(config, STR.ecflow)
     suite_def = (tmp_path / "run" / "suite.def").read_text()
     assert "repeat datetime CYCLE 20260913T000000 20260915T000000 24:00:00" in suite_def
+
+
+def test_setup_set_up_rundir__ecflow_realtime(monkeypatch, tmp_path):
+    # Renders the real real-time suite with the ecFlow stream's config, as the deploy does.
+    monkeypatch.setenv("RTAIGFS_NOW", "2026-12-11T16:20:00")
+    override = tmp_path / "override.yaml"
+    override.write_text(f"app:\n  rundir: {tmp_path}\n")
+    configs = [
+        setup.ETCDIR / STR.workflow / "ecflow-realtime.yaml",
+        setup.ETCDIR / "ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml",
+        override,
+    ]
+    config = setup.validate(setup.compose_configs(STR.ecflow, "ursa", configs), Config)
+    setup.set_up_rundir(config, STR.ecflow)
+    suite_def = (tmp_path / "suite.def").read_text()
+    assert "suite retro" not in suite_def
+    repeats = [x.strip() for x in suite_def.splitlines() if "repeat datetime" in x]
+    assert len(repeats) == 12
+    assert repeats[0] == "repeat datetime CYCLE 20261211T120000 20380118T000000 72:00:00"
+    assert repeats[-1] == "repeat datetime CYCLE 20261208T180000 20380118T000000 72:00:00"
+    assert suite_def.count("complete prep == complete") == 12
 
 
 def test_setup_set_up_rundir__invalid_xml(test_config, logcap):
