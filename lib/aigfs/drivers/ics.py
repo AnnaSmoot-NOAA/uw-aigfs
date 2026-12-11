@@ -21,6 +21,14 @@ class AIGFSICs(DriverCycleBased, FileStager):
 
     # Public tasks
 
+    @collection
+    def files_staged(self) -> Iterator:
+        """
+        Files copied, hardlinked, and linked for run.
+        """
+        yield self.taskname("files staged")
+        yield [self.files_copied(), self.files_hardlinked(), self.files_linked()]
+
     @task
     def merged_netcdf_files(self) -> Iterator:
         """
@@ -118,7 +126,7 @@ class AIGFSICs(DriverCycleBased, FileStager):
         taskname = f"netCDF file {path}"
         yield taskname
         yield Asset(path, path.is_file)
-        yield [self.files_copied(), self.files_hardlinked(), self.files_linked()]
+        yield self.files_staged()
         with atomic(path) as tmp:
             run_shell_cmd(cmd=cmd.format(ncfile=tmp), cwd=self.rundir, taskname=taskname)
 
