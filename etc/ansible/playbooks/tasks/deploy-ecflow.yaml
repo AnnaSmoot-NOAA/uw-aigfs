@@ -1,0 +1,19 @@
+---
+# Stop the ecFlow server cleanly, then deploy the ecFlow stream's application directory
+# (app-ecflow/), keeping its run data. The deploy replaces the server's ECF_HOME, including its
+# checkpoint, so the next run starts a fresh server and loads the new suite.
+- name: Stop ecFlow server
+  ansible.builtin.shell:
+    cmd: >-
+      . {{ rtaigfs_ecflow_repo_root }}/bin/activate-conda &&
+      bash {{ rtaigfs_ecflow_repo_root }}/etc/ansible/roles/rtaigfs_ursa_ecflow/files/stop-server
+      --rundir {{ rtaigfs_ecflow_install_dir | realpath }}/run
+    executable: /bin/bash
+  changed_when: true
+
+- name: Deploy app-ecflow/
+  ansible.builtin.include_tasks: deploy-app.yaml
+  vars:
+    rtaigfs_app: "{{ rtaigfs_ecflow_install_dir | realpath }}"
+    rtaigfs_app_keep: run
+    rtaigfs_app_role: rtaigfs_ursa_ecflow
