@@ -212,15 +212,16 @@ make deploy playbook=rtaigfs-ursa-all
 
 This creates the `app-ecflow`, `app-rocoto/`, and `report/` directories described in [Application Directory Layout](#application-directory-layout) and installs the `crontab`. `crontab -l` should show one entry that runs the ecFlow stream (`app-ecflow/bin/run`), one that runs the Rocoto stream (`app-rocoto/bin/run`), and one that emails the daily production report.
 
-The ecFlow driver starts the ecFlow server on `uecflow01` when needed, so no manual server setup is required. See [The ecFlow Stream](#the-ecflow-stream) for details.
+The ecFlow stream's `run` script starts the ecFlow server on `uecflow01` when needed, so no manual server setup is required. See [The ecFlow Stream](#the-ecflow-stream) for details.
 
 After deployment, *no manual changes* should be made to the contents of the git clone or any of its subdirectories or files. All updates should be performed via the following recipe:
 
 1. Update the `uw-aigfs` git repo via PR.
 1. Update the git clone on Ursa: `git pull`.
 1. If the conda installation must be updated: `rm -rf conda && make env`.
-1. [Stop the ecFlow server](#operate-and-monitor) so the deployment can replace `app-ecflow/` cleanly. The next `cron` run restarts it.
 1. Update the deployment: `make deploy playbook=rtaigfs-ursa-all`.
+
+The deploy stops both streams safely before replacing them. It unloads the `crontab`, waits for running ecFlow tasks to finish (failing after an hour if they don't), deletes the ecFlow suite and stops the server, and then reinstalls the `crontab`. If the deploy fails, it restores the previous `crontab`, so the previous deployment keeps running. After a successful deploy, the next `cron` run starts the server and loads the new suite.
 
 ### Developer Testing Procedure
 
@@ -229,10 +230,10 @@ Both streams share configuration, library code, and the report, so a change to o
 The `crontab` is installed only for `role.rtaigfs`, so a developer can deploy under their own account and run each stream by hand:
 
 1. Deploy both streams: `make deploy playbook=rtaigfs-ursa-all`.
-1. Make any necessary changes to the deployed `app-ecflow/rtaigfs.yaml`, `app-rocoto/aigfs.yaml`, and `app-rocoto/rocoto.xml` files. In particular, you may need to update ``account:`` or `<account>` values. **NB** Ansible will overwrite manual changes when it runs, so be prepared to repeat manual edits you `make deploy` again.
-1. Run each stream's main automation script repeatedly to execute its workflow:
-   - ecFlow: `app-ecflow/bin/run`
-   - Rocoto: `app-rocoto/bin/run`
+1. Make any necessary changes to the deployed `app-rocoto/aigfs.yaml` and `app-rocoto/rocoto.xml` files. In particular, you may need to update ``account:`` or `<account>` values. **NB** Ansible will overwrite manual changes when it runs, so be prepared to repeat manual edits you `make deploy` again. The ecFlow stream's account is rendered into its job scripts, so set `app.platform.scheduler.account` in `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml` before deploying instead (and don't commit that change).
+1. Run each stream's main automation script to execute its workflow:
+   - ecFlow: `app-ecflow/bin/run`, once. It starts your server and loads the suite, which then schedules itself.
+   - Rocoto: `app-rocoto/bin/run`, repeatedly.
 1. When finished, [stop your ecFlow server](#operate-and-monitor), which keeps running after `run` exits. It uses its own per-user port, so it does not affect the production server.
 
 #### Deploying a Single Stream
@@ -241,21 +242,30 @@ The `rtaigfs-ursa-ecflow` and `rtaigfs-ursa-rocoto` playbooks each install only 
 
 ### The ecFlow Stream
 
-The ecFlow stream runs the `rtaigfs` suite from `etc/workflow/ecflow-realtime.yaml`, with one family per cycle, each running `prep -> forecast -> post`. Its configuration, `app-ecflow/rtaigfs.yaml`, sets `cycle_freq` but omits `first_cycle`/`last_cycle`; the driver, `app-ecflow/bin/run`, chooses the cycles instead.
+The ecFlow stream runs the self-scheduling `rtaigfs` suite from `etc/workflow/ecflow-realtime.yaml`. The deploy renders it once, layered over `etc/workflow/ecflow.yaml` and the stream settings in `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml`:
 
-#### The Driver
+```
+RTAIGFS_NOW=$(date -u +%FT%T) setup --platform ursa --workflow ecflow etc/workflow/ecflow-realtime.yaml etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml
+```
 
-Each time it runs, the driver:
+`RTAIGFS_NOW` sets the newest cycle, from which the suite's start times are computed, so set it as shown when running `setup` by hand.
 
-1. Starts the ecFlow server on `uecflow01` if it is not already running.
-1. Adds the latest `active_cycles` cycles to the suite. Each cycle is added at least 4 hours after its cycle time, and only once all of its prep input files exist.
-1. Removes cycles that have left that window from the suite, and keeps run directories for only the latest `window_cycles` cycles.
+#### The Suite
 
-Only one copy of the driver runs at a time, so it is safe to run it by hand while it is also scheduled.
+- **Slots:** the suite has one repeating `slot_NN` family per cycle in the window (`user.time.window_days` days of `user.time.cycle_freq`-hourly cycles, i.e. 12 slots). Each slot starts at a different cycle and repeats every `window_days`. Slots run in parallel, so a stuck cycle only holds up its own slot.
+- **Waiting for data:** in each slot, the `acquire/wait` task runs every 5 minutes (via an ecFlow `cron` attribute) until the cycle's GFS inputs are staged, then sets the `data` event that triggers `prep`. `prep -> forecast -> post` follow as in the retrospective suite. `post` also triggers on `forecast` completing, so a rerun whose forecast outputs already exist still runs post.
+- **Housekeeping:** the `admin/housekeeping` task runs hourly. It force-completes any slot whose cycle is older than the window, which advances it to its next cycle, and removes cycle run directories older than the window. A cycle is therefore tried until it leaves the window, as in the Rocoto stream.
+- **Where tasks run:** `wait` and `housekeeping` run directly on `uecflow01`; the other tasks are submitted to Slurm.
 
-#### The Server
+#### The Run Script
 
-The driver runs `app-ecflow/bin/ensure-server` on `uecflow01` over `ssh`. It starts the server in the background, so the server keeps running after logout, on a per-user port so it does not collide with other users' servers. If the server stops, for example after a crash or a reboot, the next driver run restarts it from its last checkpoint. The driver checkpoints after every change to the suite; task state changes in between are saved by ecFlow's periodic checkpoint (see `ECF_CHECKINTERVAL`).
+`app-ecflow/bin/run`, run every 5 minutes by `cron`, only keeps the server up and the suite loaded:
+
+1. It runs `app-ecflow/bin/ensure-server` on `uecflow01` over `ssh`. This starts the server in the background if it isn't running, on a per-user port so it doesn't collide with other users' servers. The server keeps running after logout.
+1. It waits until the server responds and sets it running (a newly started server comes up halted).
+1. If the `rtaigfs` suite isn't loaded, it loads and begins it.
+
+Only one copy of `run` runs at a time, so it is safe to run it by hand while it is also scheduled. If the server stops, for example after a crash or a reboot, the next `run` restarts it from its last checkpoint (see `ECF_CHECKINTERVAL`).
 
 #### Operate and Monitor
 
@@ -267,7 +277,7 @@ eval "$(jq -r 'to_entries | .[] | "export \(.key)=\(.value)"' app-ecflow/run/ser
 
 - **Status:** Connect `ecflow_ui` to the server, or run `ecflow_client --get_state=/rtaigfs`.
 - **Pause:** Run `ecflow_client --suspend=/rtaigfs`, and `ecflow_client --resume=/rtaigfs` to continue.
-- **Stop:** Run `ecflow_client --halt=yes` then `ecflow_client --terminate=yes`. The next scheduled driver run restarts the server, so remove the `cron` entries first to stop it for good.
+- **Stop:** From the git clone, run `source bin/activate-conda && bash etc/ansible/roles/rtaigfs_ursa_ecflow/files/stop-server --rundir app-ecflow/run`. It stops new submissions, waits for running tasks, deletes the suite, checkpoints and terminates the server, as the deploy does. The next scheduled `run` restarts the server and reloads the suite, so remove the `cron` entries first to stop it for good.
 
 ### Application Directory Layout
 
@@ -283,15 +293,17 @@ report/     # Shared daily production report
 
 ```
 app-ecflow/
+├── aigfs.yaml       # Fully realized AIGFS config
 ├── bin              # Executables
+├── ecf              # ecFlow ECF_HOME: ecf scripts, job files and output, server checkpoint and log
 ├── model            # AIGFS model files
 ├── rtaigfs.log      # Log file from latest run
 ├── rtaigfs.log.last # Log file from previous run (created after first run)
-├── rtaigfs.yaml     # Parameterized configuration (no first_cycle/last_cycle)
-└── run              # Root of yyyymmddhh cycle run directories and ecFlow server state
+├── run              # Root of yyyymmddhh cycle run directories and ecFlow server state
+└── suite.def        # ecFlow suite definition
 ```
 
-The `run/` directory holds one `yyyymmddhh/` run directory per cycle, the fully realized config (`aigfs.yaml`), the suite definition (`suite.def`), the server's connection settings (`server.json`) and startup log (`server.log`), and the ecFlow `ECF_HOME` (`ecf/`, with the generated ecf scripts, task output, and the server's checkpoint and log).
+The `run/` directory holds one `yyyymmddhh/` run directory per cycle, plus the server's connection settings (`server.json`), lock file (`server.lock`), and startup log (`server.log`). A deploy keeps `run/` and replaces everything else, including `ecf/`, so a new server always starts with no checkpoint. Job output in `ecf/` is overwritten when the same slot runs its next cycle, so it covers the whole window.
 
 #### Rocoto
 
