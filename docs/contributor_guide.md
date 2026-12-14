@@ -252,7 +252,7 @@ RTAIGFS_NOW=$(date -u +%FT%T) setup --platform ursa --workflow ecflow etc/workfl
 
 #### The Suite
 
-- **Slots:** the suite has one repeating `slot_NN` family per cycle in the window (`user.time.window_days` days of `user.time.cycle_freq`-hourly cycles, i.e. 12 slots). Each slot starts at a different cycle and repeats every `window_days`. Slots run in parallel, so a stuck cycle only holds up its own slot.
+- **Slots:** the suite has 12 repeating `slot_NN` families. Each slot starts at a different cycle and repeats every 12 cycles, so every cycle belongs to exactly one slot. Slots run in parallel, so a stuck cycle only holds up its own slot. `user.time.window_days` only sets how long housekeeping keeps trying a cycle before abandoning it.
 - **Waiting for data:** in each slot, the `acquire/wait` task runs every 5 minutes (via an ecFlow `cron` attribute) until the cycle's GFS inputs are staged, then sets the `data` event that triggers `prep`. `prep -> forecast -> post` follow as in the retrospective suite. `post` also triggers on `forecast` completing, so a rerun whose forecast outputs already exist still runs post.
 - **Housekeeping:** the `admin/housekeeping` task runs hourly. It force-completes any slot whose cycle is older than the window, which advances it to its next cycle, and removes cycle run directories older than the window. A cycle is therefore tried until it leaves the window, as in the Rocoto stream.
 - **Where tasks run:** `wait` and `housekeeping` run directly on `uecflow01`; the other tasks are submitted to Slurm.

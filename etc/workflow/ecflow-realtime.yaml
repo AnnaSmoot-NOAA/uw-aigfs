@@ -3,11 +3,12 @@
 #   setup --workflow ecflow etc/workflow/ecflow-realtime.yaml <stream config>
 #
 # The stream config must define user.time.latest_cycle (the newest cycle when rendered) and
-# user.time.window_days. The suite has one repeating "slot" family per cycle in the window (12 for
-# 3 days of 6-hourly cycles). Each slot starts at a different cycle and steps by window_days, so
-# cycles run in parallel and a stuck cycle only blocks its own slot. Slots are written out rather
-# than expanded because uwtools validates repeat_datetime before expanding placeholders
-# (ufs-community/uwtools#1023). The repeat end must precede 2038-01-19 (32-bit ecFlow time).
+# user.time.window_days. The suite has 12 repeating "slot" families. Each slot starts at a different
+# cycle and steps by 12 cycles, so every cycle belongs to exactly one slot, cycles run in parallel,
+# and a stuck cycle only blocks its own slot. window_days only sets how long housekeeping keeps
+# trying a cycle before abandoning it. Slots are written out rather than expanded because uwtools
+# validates repeat_datetime before expanding placeholders (ufs-community/uwtools#1023). The repeat
+# end must precede 2038-01-19 (32-bit ecFlow time).
 ecflow:
   suitedef:
     suite_retro: !remove
@@ -71,7 +72,7 @@ ecflow:
           variable: CYCLE
           start: '{{ user.time.latest_cycle }}'
           end: 2038-01-18T00:00:00
-          step: !timedelta '{{ user.time.window_days * 24 }}'
+          step: !timedelta '{{ (12 * app.cycle_freq).total_seconds() // 3600 }}' # 12 slots
         family_acquire:
           # Polls for the cycle's GFS inputs (ecFlow's acquisition task pattern); prep completing
           # stops the polling. Must not depend on wait's own event, which each cron requeue clears.
