@@ -33,6 +33,7 @@ ecflow:
             manual: Abandons cycles older than the window and prunes their directories.
             body: |
               cutoff=$(date -u -d "-%WINDOW_HOURS% hours" +%%Y%%m%%d%%H)
+              keep=" "
               for slot in $(ecflow_client --get=/%SUITE% | awk '/^ *family slot_/ {print $2}'); do
                 while true; do
                   cycle=$(ecflow_client --query repeat /%SUITE%/$slot)
@@ -51,9 +52,11 @@ ecflow:
                   ecflow_client --force=complete recursive /%SUITE%/$slot
                   ecflow_client --resume /%SUITE%/$slot
                 done
+                keep+="${cycle:0:8}${cycle:9:2} "
               done
+              # Keep the directories of cycles that slots are still running:
               for dir in %RUNDIR%/[0-9]*; do
-                if [[ -d $dir && ${dir##*/} < $cutoff ]]; then
+                if [[ -d $dir && ${dir##*/} < $cutoff && $keep != *" ${dir##*/} "* ]]; then
                   echo "Removing $dir"
                   rm -rf $dir
                 fi
