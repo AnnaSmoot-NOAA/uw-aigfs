@@ -38,8 +38,18 @@ ecflow:
                   cycle=$(ecflow_client --query repeat /%SUITE%/$slot)
                   state=$(ecflow_client --query state /%SUITE%/$slot)
                   [[ ${cycle:0:8}${cycle:9:2} < $cutoff && $state =~ ^(queued|aborted)$ ]] || break
+                  # An aborted slot can still have running tasks (aborted outranks active), so
+                  # suspend it and abandon its cycle only if no task is running:
+                  ecflow_client --suspend /%SUITE%/$slot
+                  nodes=$(ecflow_client --get_state /%SUITE%/$slot)
+                  if [[ $nodes =~ state:(active|submitted) ]]; then
+                    echo "Not abandoning $slot cycle $cycle yet: tasks are still running"
+                    ecflow_client --resume /%SUITE%/$slot
+                    break
+                  fi
                   echo "Abandoning $slot cycle $cycle"
                   ecflow_client --force=complete recursive /%SUITE%/$slot
+                  ecflow_client --resume /%SUITE%/$slot
                 done
               done
               for dir in %RUNDIR%/[0-9]*; do
