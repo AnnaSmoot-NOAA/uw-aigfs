@@ -49,7 +49,10 @@ fi
 set -x
 ecflow_client --shutdown=yes
 deadline=$((SECONDS + timeout))
-while [[ $(ecflow_client --get_state) =~ state:(active|submitted) ]]; do
+while true; do
+  # Assigned separately so that a failed query stops the script (set -e) rather than ending the wait:
+  state=$(ecflow_client --get_state)
+  [[ $state =~ state:(active|submitted) ]] || break
   if ((SECONDS > deadline)); then
     echo "Tasks still running after ${timeout}s, not stopping the server" >&2
     exit 1
