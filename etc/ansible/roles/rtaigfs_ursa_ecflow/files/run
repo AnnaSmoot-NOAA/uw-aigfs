@@ -53,6 +53,7 @@ export ECF_HOST=${ECFLOW_HOST:-uecflow01}
 export ECF_PORT=${ECFLOW_PORT:-$(($(id -u) + 1500))}
 export ECF_SSL=1
 
-# Only proceed if no other copy of this script is running:
+# Only proceed if no other copy of this script, and no deploy, is running. The lock file is outside
+# the application directory, which a deploy replaces:
 
-flock -n -o $(readlink -f $0) -c go >>$log 2>&1
+flock -n -o $rtdir.lock -c go >>$log 2>&1

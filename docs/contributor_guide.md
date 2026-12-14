@@ -221,7 +221,7 @@ After deployment, *no manual changes* should be made to the contents of the git 
 1. If the conda installation must be updated: `rm -rf conda && make env`.
 1. Update the deployment: `make deploy playbook=rtaigfs-ursa-all`.
 
-The deploy stops both streams safely before replacing them. It unloads the `crontab`, waits for running ecFlow tasks to finish (failing after an hour if they don't), deletes the ecFlow suite and stops the server, and then reinstalls the `crontab`. If the deploy fails, it restores the previous `crontab`, so the previous deployment keeps running. After a successful deploy, the next `cron` run starts the server and loads the new suite.
+The deploy stops both streams safely before replacing them. It unloads the `crontab` and holds the ecFlow stream's lock (`app-ecflow.lock`, shared with `app-ecflow/bin/run`) so no `run` can restart or start the server mid-deploy. It waits for running ecFlow tasks to finish (failing after an hour if they don't), deletes the ecFlow suite and stops the server, and then reinstalls the `crontab`. If the deploy fails, it restores the previous `crontab`, so the previous deployment keeps running. After a successful deploy, the next `cron` run starts the server and loads the new suite.
 
 ### Developer Testing Procedure
 

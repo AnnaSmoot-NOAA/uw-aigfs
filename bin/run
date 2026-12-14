@@ -37,7 +37,9 @@ deploy() {
   playbook=$1
   d=$(rootdir)/etc/ansible
   export ANSIBLE_CONFIG=$d/ansible.cfg
-  in_env base ansible-playbook $d/playbooks/$playbook.yaml
+  # Share the ecFlow stream's run lock, so that cron runs cannot restart or start the server while
+  # the deploy stops and replaces it. Wait for any run in progress to finish first.
+  (flock 9 && in_env base ansible-playbook $d/playbooks/$playbook.yaml) 9>$(rootdir)/app-ecflow.lock
 }
 
 format() {
