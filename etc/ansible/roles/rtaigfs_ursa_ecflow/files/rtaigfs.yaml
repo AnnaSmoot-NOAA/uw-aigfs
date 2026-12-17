@@ -9,8 +9,8 @@ app:
 # "slot" families. Each slot starts at a different cycle and steps by 12 cycles, so every cycle
 # belongs to exactly one slot, cycles run in parallel, and a stuck cycle only blocks its own slot.
 # user.time.window_days only sets how long housekeeping keeps trying a cycle before abandoning it.
-# Slots are written out rather than expanded because uwtools validates repeat_datetime before
-# expanding placeholders (ufs-community/uwtools#1023). The repeat end must precede 2038-01-19
+# Slots are written out in full. Once uwtools with ufs-community/uwtools#1025 is released, they can
+# become one `families_slot_{{ ec.n }}` expand block. The repeat end must precede 2038-01-19
 # (32-bit ecFlow time).
 ecflow:
   suitedef:
