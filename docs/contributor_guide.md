@@ -229,8 +229,8 @@ Both streams share configuration, library code, and the report, so a change to o
 
 The `crontab` is installed only for `role.rtaigfs`, so a developer can deploy under their own account and run each stream by hand:
 
+1. Set `app.platform.scheduler.account` to an account you can use in each stream's config, `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml` and `etc/ansible/roles/rtaigfs_ursa_rocoto/files/rtaigfs.yaml`, and don't commit that change. Make any other local changes the same way, not in the deployed files, which Ansible overwrites on every deploy.
 1. Deploy both streams: `make deploy playbook=rtaigfs-ursa-all`.
-1. Make any necessary changes to the deployed `app-rocoto/aigfs.yaml` and `app-rocoto/rocoto.xml` files. In particular, you may need to update ``account:`` or `<account>` values. **NB** Ansible will overwrite manual changes when it runs, so be prepared to repeat manual edits you `make deploy` again. The ecFlow stream's account is rendered into its job scripts, so set `app.platform.scheduler.account` in `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml` before deploying instead (and don't commit that change).
 1. Run each stream's main automation script to execute its workflow:
    - ecFlow: `app-ecflow/bin/run`, once. It starts your server and loads the suite, which then schedules itself.
    - Rocoto: `app-rocoto/bin/run`, repeatedly.
