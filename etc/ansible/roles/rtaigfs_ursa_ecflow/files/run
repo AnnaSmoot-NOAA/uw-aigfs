@@ -18,8 +18,8 @@ go() {
   # shellcheck source=/dev/null
   source $(dirname $rtdir)/bin/activate-$platform
 
-  # Start the server on the ecFlow node if needed, then wait until it is reachable and make sure
-  # it is running (a newly started server comes up halted):
+  # Start the server on the ecFlow node if needed, then wait until it is reachable, failing if it
+  # never is, and make sure it is running (a newly started server comes up halted):
 
   (set -x && ssh -o BatchMode=yes $ECF_HOST $rtdir/bin/ensure-server \
     --rundir $rtdir/run \
@@ -30,6 +30,7 @@ go() {
     ecflow_client --ping >/dev/null 2>&1 && break
     sleep 1
   done
+  ecflow_client --ping >/dev/null || exit 1
   (set -x && ecflow_client --restart)
 
   # Load and begin the suite if it is not loaded:
@@ -47,7 +48,7 @@ rtdir=$(readlink -f $(dirname $(dirname $0)))
 log=$rtdir/rtaigfs.log
 platform=${PLATFORM:-ursa}
 
-# ECFLOW_PORT is optional; the default is a per-user port:
+# ECFLOW_PORT is optional; the default is a port based on the user's ID, per convention on Ursa:
 
 export ECF_HOST=${ECFLOW_HOST:-uecflow01}
 export ECF_PORT=${ECFLOW_PORT:-$(($(id -u) + 1500))}

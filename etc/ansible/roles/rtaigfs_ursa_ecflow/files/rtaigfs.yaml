@@ -5,12 +5,9 @@ app:
     scheduler:
       account: gsd-fv3
   rundir: '{{ app.home }}/app-ecflow'
-# The real-time suite replaces the retro suite from etc/workflow/ecflow.yaml. It has 12 repeating
-# "slot" families. Each slot starts at a different cycle and steps by 12 cycles, so every cycle
-# belongs to exactly one slot, cycles run in parallel, and a stuck cycle only blocks its own slot.
-# user.time.window_days only sets how long housekeeping keeps trying a cycle before abandoning it.
-# Slots are written out in full; see NOAA-GSL/uw-aigfs#123 for generating them with an expand
-# block. The repeat end must precede 2038-01-19 (32-bit ecFlow time).
+# Replaces the retro suite from etc/workflow/ecflow.yaml; see "The ecFlow Stream" in
+# docs/contributor_guide.md. Slots are written out in full; see NOAA-GSL/uw-aigfs#123 for
+# generating them with an expand block. The repeat end must precede 2038-01-19 (32-bit ecFlow time).
 ecflow:
   suitedef:
     suite_retro: !remove
@@ -205,8 +202,6 @@ user:
     prep: '{{ user.dir.cycle }}/prep'
   time:
     cycle_freq: 6
-    # The newest cycle at deploy time, which sets the slot start times (RTAIGFS_NOW is set by the
-    # deploy, e.g. RTAIGFS_NOW=$(date -u +%FT%T)).
     latest_cycle: !datetime '{{ user.time.now - (user.time.now - user.time.now.replace(hour=0, minute=0, second=0)) % app.cycle_freq }}'
     m1_yyjjjhh: '{{ (cycle - app.time.m6h).strftime("%y%j%H") }}'
     m2_yyjjjhh: '{{ (cycle - 2 * app.time.m6h).strftime("%y%j%H") }}'

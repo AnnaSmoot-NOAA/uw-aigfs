@@ -12,6 +12,10 @@ usage() {
   exit 2
 }
 
+trace() {
+  (set -x && "$@")
+}
+
 rundir=
 timeout=3600
 
@@ -31,10 +35,13 @@ done
 
 [[ -n $rundir ]] || usage
 
-# Connect using the settings the server wrote when it started:
+# Activate the environment that provides ecflow_client and jq:
 
 # shellcheck source=/dev/null
 source bin/activate-conda
+
+# Connect using the settings the server wrote when it started:
+
 json=$rundir/server.json
 if [[ ! -f $json ]]; then
   echo "No $json, so no server to stop"
@@ -49,7 +56,7 @@ fi
 # Stop new submissions, then wait for running tasks. Deleting the suite while tasks run would leave
 # their jobs unable to report back.
 
-(set -x && ecflow_client --shutdown=yes)
+trace ecflow_client --shutdown=yes
 deadline=$((SECONDS + timeout))
 while true; do
   # Assigned separately so that a failed query stops the script (set -e) rather than ending the wait:
@@ -62,8 +69,8 @@ while true; do
   sleep 30
 done
 if ecflow_client --get=/rtaigfs >/dev/null 2>&1; then
-  (set -x && ecflow_client --delete=force yes /rtaigfs)
+  trace ecflow_client --delete=force yes /rtaigfs
 fi
-(set -x && ecflow_client --halt=yes)
-(set -x && ecflow_client --check_pt)
-(set -x && ecflow_client --terminate=yes)
+trace ecflow_client --halt=yes
+trace ecflow_client --check_pt
+trace ecflow_client --terminate=yes

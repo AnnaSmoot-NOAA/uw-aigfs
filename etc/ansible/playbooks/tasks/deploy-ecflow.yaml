@@ -7,6 +7,7 @@
     cmd: >-
       {{ rtaigfs_ecflow_repo_root }}/etc/ansible/roles/rtaigfs_ursa_ecflow/files/stop-server
       --rundir {{ rtaigfs_ecflow_install_dir | realpath }}/run
+    # stop-server activates the repository's environment, so it runs from the repository root:
     chdir: "{{ rtaigfs_ecflow_repo_root }}"
   changed_when: true
 
