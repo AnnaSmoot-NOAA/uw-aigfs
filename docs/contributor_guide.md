@@ -277,7 +277,7 @@ eval "$(jq -r 'to_entries | .[] | "export \(.key)=\(.value)"' app-ecflow/run/ser
 
 - **Status:** Connect `ecflow_ui` to the server, or run `ecflow_client --get_state=/rtaigfs`.
 - **Pause:** Run `ecflow_client --suspend=/rtaigfs`, and `ecflow_client --resume=/rtaigfs` to continue.
-- **Stop:** From the git clone, run `source bin/activate-conda && bash etc/ansible/roles/rtaigfs_ursa_ecflow/files/stop-server --rundir app-ecflow/run`. It stops new submissions, waits for running tasks, deletes the suite, checkpoints and terminates the server, as the deploy does. The next scheduled `run` restarts the server and reloads the suite, so remove the `cron` entries first to stop it for good.
+- **Stop:** From the git clone, run `etc/ansible/roles/rtaigfs_ursa_ecflow/files/stop-server --rundir app-ecflow/run`. It stops new submissions, waits for running tasks, deletes the suite, checkpoints and terminates the server, as the deploy does. The next scheduled `run` restarts the server and reloads the suite, so remove the `cron` entries first to stop it for good.
 
 ### Application Directory Layout
 
