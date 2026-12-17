@@ -17,3 +17,11 @@
     rtaigfs_app: "{{ rtaigfs_ecflow_install_dir | realpath }}"
     rtaigfs_app_keep: run
     rtaigfs_app_role: rtaigfs_ursa_ecflow
+
+# Earlier deployments kept these files in run/, which is carried over. Remove this task once every
+# deployment has been redeployed.
+- name: Remove old-layout files from run/
+  ansible.builtin.file:
+    path: "{{ rtaigfs_ecflow_install_dir | realpath }}/run/{{ item }}"
+    state: absent
+  loop: [aigfs.yaml, ecf, suite.def]
