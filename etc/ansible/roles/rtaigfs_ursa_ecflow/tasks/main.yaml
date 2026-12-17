@@ -11,17 +11,12 @@
     state: directory
     mode: "0755"
 
-- name: Install run launcher
+- name: Install scripts
   ansible.builtin.copy:
-    src: run
-    dest: "{{ rtaigfs_ecflow_bin_dir }}/run"
+    src: "{{ item }}"
+    dest: "{{ rtaigfs_ecflow_bin_dir }}/{{ item }}"
     mode: "0755"
-
-- name: Install ensure-server
-  ansible.builtin.copy:
-    src: ensure-server
-    dest: "{{ rtaigfs_ecflow_bin_dir }}/ensure-server"
-    mode: "0755"
+  loop: [ensure-server, housekeeping, run]
 
 - name: Generate configuration
   ansible.builtin.shell:
