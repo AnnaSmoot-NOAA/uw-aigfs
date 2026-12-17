@@ -242,10 +242,10 @@ The `rtaigfs-ursa-ecflow` and `rtaigfs-ursa-rocoto` playbooks each install only 
 
 ### The ecFlow Stream
 
-The ecFlow stream runs the self-scheduling `rtaigfs` suite from `etc/workflow/ecflow-realtime.yaml`. The deploy renders it once, layered over `etc/workflow/ecflow.yaml` and the stream settings in `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml`:
+The ecFlow stream runs the self-scheduling `rtaigfs` suite, which is defined with the stream's other settings in `etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml`. The deploy renders it once, layered over `etc/workflow/ecflow.yaml`:
 
 ```
-RTAIGFS_NOW=$(date -u +%FT%T) setup --platform ursa --workflow ecflow etc/workflow/ecflow-realtime.yaml etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml
+RTAIGFS_NOW=$(date -u +%FT%T) setup --platform ursa --workflow ecflow etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml
 ```
 
 `RTAIGFS_NOW` sets the newest cycle, from which the suite's start times are computed, so set it as shown when running `setup` by hand.

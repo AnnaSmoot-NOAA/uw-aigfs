@@ -238,7 +238,6 @@ def test_setup_set_up_rundir__ecflow_realtime(monkeypatch, tmp_path):
     override = tmp_path / "override.yaml"
     override.write_text(f"app:\n  rundir: {tmp_path}\n")
     configs = [
-        setup.ETCDIR / STR.workflow / "ecflow-realtime.yaml",
         setup.ETCDIR / "ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml",
         override,
     ]

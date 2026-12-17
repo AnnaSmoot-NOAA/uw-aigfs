@@ -28,7 +28,6 @@
     cmd: >-
       . {{ rtaigfs_ecflow_repo_root }}/bin/activate-conda &&
       RTAIGFS_NOW=$(date -u +%FT%T) setup --platform ursa --workflow ecflow
-      {{ rtaigfs_ecflow_repo_root }}/etc/workflow/ecflow-realtime.yaml
       {{ rtaigfs_ecflow_repo_root }}/etc/ansible/roles/rtaigfs_ursa_ecflow/files/rtaigfs.yaml
     chdir: "{{ rtaigfs_ecflow_install_dir | realpath }}"
     executable: /bin/bash
