@@ -199,33 +199,30 @@ def test_setup_set_up_rundir__ecflow(test_config, logcap):
 def test_setup_set_up_rundir__ecflow_repeat(tmp_path):
     # Renders the real retro suite. A 24-hour step exercises the timedelta conversion.
     user_config = tmp_path / "user.yaml"
-    user_config.write_text(
-        dedent(
-            f"""
-            app:
-              cycle_freq: !timedelta 24
-              first_cycle: !datetime 2026-09-13T00:00:00
-              last_cycle: !datetime 2026-09-15T00:00:00
-              modeldir: {tmp_path}
-              platform:
-                scheduler:
-                  account: a
-              rundir: {tmp_path}/run
-            forecast:
-              aigfs_inference:
-                execution:
-                  executable: x
-            post:
-              aigfs_post:
-                execution:
-                  executable: x
-            prep:
-              aigfs_ics:
-                execution:
-                  executable: x
-            """
-        )
-    )
+    text = f"""
+    app:
+      cycle_freq: !timedelta 24
+      first_cycle: !datetime 2026-09-13T00:00:00
+      last_cycle: !datetime 2026-09-15T00:00:00
+      modeldir: {tmp_path}
+      platform:
+        scheduler:
+          account: a
+      rundir: {tmp_path}/run
+    forecast:
+      aigfs_inference:
+        execution:
+          executable: x
+    post:
+      aigfs_post:
+        execution:
+          executable: x
+    prep:
+      aigfs_ics:
+        execution:
+          executable: x
+    """
+    user_config.write_text(dedent(text))
     config = setup.validate(setup.compose_configs(STR.ecflow, "ursa", [user_config]), Config)
     setup.set_up_rundir(config, STR.ecflow)
     suite_def = (tmp_path / "run" / "suite.def").read_text()
